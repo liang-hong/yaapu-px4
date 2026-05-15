@@ -152,11 +152,12 @@ function layoutLib.drawStatusBar(maxRows)
     utils.drawBlinkBitmap("nolockicon",150,227-yDelta)
   end
 
-  local offset = math.min(maxRows,#status.messages+1)
-  for i=0,offset-1 do
-    lcd.setColor(CUSTOM_COLOR,utils.mavSeverity[status.messages[(status.messageCount + i - offset) % (#status.messages+1)][2]][2])
-    lcd.drawText(1,(256-yDelta)+(12*i), status.messages[(status.messageCount + i - offset) % (#status.messages+1)][1],SMLSIZE+CUSTOM_COLOR)
+  local px4Mode = status.sensorFlightMode
+  if px4Mode == nil then
+    px4Mode = utils.telemetryEnabled() and "N/A" or "no telemetry"
   end
+  lcd.setColor(CUSTOM_COLOR, utils.colors.white)
+  lcd.drawText(1, 252-yDelta, string.format("PX4 flight mode: %s", px4Mode), MIDSIZE+CUSTOM_COLOR)
 end
 
 return layoutLib
