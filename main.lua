@@ -3123,7 +3123,7 @@ local function drawFullScreen(widget)
     end
     if drawStatus then
       libs.drawLib.drawFailsafe(150, 45)
-      libs.drawLib.drawArmStatus(150, 45 + 40)
+      -- libs.drawLib.drawArmStatus(150, 45 + 40)
     end
   else
     -- not ready to draw yet
