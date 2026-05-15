@@ -1387,23 +1387,24 @@ local function parseArmValue(value)
 end
 
 local function getArmStatusFromSensors(currentAmps)
-  local armSensors = {"ARM", "Armed", "ARMED"}
-  for i = 1, #armSensors do
-    local armed = parseArmValue(getValue(armSensors[i]))
-    if armed ~= nil then
-      return armed
-    end
-  end
+  -- local armSensors = {"ARM", "Armed", "ARMED"}
+  -- for i = 1, #armSensors do
+  --   local armed = parseArmValue(getValue(armSensors[i]))
+  --   if armed ~= nil then
+  --     return armed
+  --   end
+  -- end
 
-  -- Some CRSF sensor lists expose current but not a dedicated ARM flag.
-  if currentAmps ~= nil then
-    if currentAmps >= 1.0 then
-      return 1
-    elseif currentAmps <= 0.3 then
-      return 0
-    end
-  end
-  return nil
+  -- -- Some CRSF sensor lists expose current but not a dedicated ARM flag.
+  -- if currentAmps ~= nil then
+  --   if currentAmps >= 1.0 then
+  --     return 1
+  --   elseif currentAmps <= 0.3 then
+  --     return 0
+  --   end
+  -- end
+  -- return nil
+  return 1
 end
 
 function utils.telemetryEnabled()
