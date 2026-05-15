@@ -327,6 +327,7 @@ status.screenTogglePage = 1
 status.mapZoomLevel = 1
 -- FLIGHTMODE
 status.strFlightMode = nil
+status.sensorFlightMode = nil
 status.modelString = nil
 -- TERRAIN
 status.terrainEnabled = 0
@@ -1237,8 +1238,35 @@ end
 local sensorNames = {
   "Ptch", "Roll", "Yaw", "RxBt", "Curr", "Capa", "Bat%",
   "1RSS", "2RSS", "RQly", "RSNR", "ANT", "RFMD", "TPWR",
-  "TRSS", "TQly", "TSNR", "GPS", "GSpd", "Hdg", "Alt",
+  "TRSS", "TQly", "TSNR", "GPS", "VSpd", "GSpd", "Hdg", "Alt",
   "Sats", "FM", "ARM", "Armed", "ARMED"
+}
+
+local px4FlightModeNames = {
+  MANUAL = 0,
+  ALTCTL = 1,
+  ALTITUDE = 1,
+  POSCTL = 2,
+  POSITION = 2,
+  ACRO = 3,
+  OFFBOARD = 4,
+  STABILIZED = 5,
+  STABILIZE = 5,
+  RATTITUDE = 6,
+  SIMPLE = 7,
+  READY = 12,
+  TAKEOFF = 13,
+  LOITER = 14,
+  HOLD = 14,
+  MISSION = 15,
+  AUTO = 15,
+  RTL = 16,
+  RETURN = 16,
+  LAND = 17,
+  RTGS = 18,
+  FOLLOW = 19,
+  PRECLAND = 20,
+  PRECISIONLAND = 20
 }
 
 local px4FlightModePatterns = {
@@ -1288,6 +1316,16 @@ local function getSensorNumber(name)
   return nil
 end
 
+local function getSensorText(name)
+  local value = getSensorValue(name)
+  if type(value) == "string" then
+    return value
+  elseif type(value) == "table" then
+    return value.text or value.name
+  end
+  return nil
+end
+
 local function clamp(value, minValue, maxValue)
   return math.max(minValue, math.min(maxValue, value))
 end
@@ -1316,6 +1354,9 @@ local function parsePX4FlightMode(value)
 
     local mode = string.upper(value)
     mode = string.gsub(mode, "[%s_%-]", "")
+    if px4FlightModeNames[mode] ~= nil then
+      return px4FlightModeNames[mode]
+    end
     for i = 1, #px4FlightModePatterns do
       if string.find(mode, px4FlightModePatterns[i][1], 1, true) then
         return px4FlightModePatterns[i][2]
@@ -1817,6 +1858,7 @@ local function resetStatus()
   status.lastGpsStatus = 0
   status.lastFlightMode = 0
   status.lastSimpleMode = 0
+  status.sensorFlightMode = nil
   -- battery levels
   status.batLevel = 99
   status.battLevel1 = false
@@ -1890,6 +1932,7 @@ local function reset()
       status.showMinMaxValues = false
       status.showDualBattery = false
       status.strFlightMode = nil
+      status.sensorFlightMode = nil
       status.modelString = nil
       status.currentFrameType= {}
       libs.drawLib.resetGraph("plot1")
@@ -2347,6 +2390,10 @@ local function loadConfig(init)
   -- load menu library
   local menuLib = utils.doLibrary("../menu")
   menuLib.loadConfig(conf)
+  conf.horSpeedMultiplier = 1
+  conf.horSpeedLabel = "m/s"
+  conf.vertSpeedMultiplier = 1
+  conf.vertSpeedLabel = "m/s"
   -- get a reference to the plotSources table
   status.plotSources = menuLib.plotSources
   -- ok configuration loaded
@@ -2449,13 +2496,16 @@ local function task2HzA(widget, now)
     local yawSensor = getSensorNumber("Yaw")
     local hdgSensor = getSensorNumber("Hdg")
     local altSensor = getSensorNumber("Alt")
+    local vspdSensor = getSensorNumber("VSpd")
     local gspdSensor = getSensorNumber("GSpd")
     local satsSensor = getSensorNumber("Sats")
     local rxbtSensor = getSensorNumber("RxBt")
     local currSensor = getSensorNumber("Curr")
     local capaSensor = getSensorNumber("Capa")
     local batPctSensor = getSensorNumber("Bat%")
-    local flightMode = parsePX4FlightMode(getValue("FM"))
+    local flightModeRaw = getValue("FM")
+    local flightModeText = getSensorText("FM")
+    local flightMode = parsePX4FlightMode(flightModeText or flightModeRaw)
 
     if rollSensor ~= nil then
       telemetry.roll = math.deg(rollSensor)
@@ -2471,6 +2521,9 @@ local function task2HzA(widget, now)
     if altSensor ~= nil then
       telemetry.homeAlt = altSensor
       telemetry.baroAlt = altSensor
+    end
+    if vspdSensor ~= nil then
+      telemetry.vSpeed = vspdSensor * 10
     end
     if gspdSensor ~= nil then
       telemetry.hSpeed = gspdSensor * 2.777
@@ -2494,6 +2547,11 @@ local function task2HzA(widget, now)
     end
     if flightMode ~= nil then
       telemetry.flightMode = flightMode
+    end
+    if flightModeText ~= nil then
+      status.sensorFlightMode = flightModeText
+    elseif flightModeRaw == nil then
+      status.sensorFlightMode = nil
     end
     if telemetry.frameType == -1 and telemetrySensorsAvailable() then
       telemetry.frameType = 2
@@ -2549,12 +2607,14 @@ end
 local function task2HzC(widget, now)
   calcBattery()
   -- flight mode
-  if status.currentFrameType.flightModes then
+  if status.sensorFlightMode ~= nil then
+    status.strFlightMode = status.sensorFlightMode
+  elseif status.currentFrameType.flightModes then
     status.strFlightMode = status.currentFrameType.flightModes[telemetry.flightMode]
-    if status.strFlightMode ~= nil and telemetry.simpleMode > 0 then
-      local strSimpleMode = telemetry.simpleMode == 1 and "(S)" or "(SS)"
-      status.strFlightMode = string.format("%s%s",status.strFlightMode,strSimpleMode)
-    end
+  end
+  if status.strFlightMode ~= nil and telemetry.simpleMode > 0 then
+    local strSimpleMode = telemetry.simpleMode == 1 and "(S)" or "(SS)"
+    status.strFlightMode = string.format("%s%s",status.strFlightMode,strSimpleMode)
   end
 
   if telemetry.lat ~= nil and telemetry.lon ~= nil then

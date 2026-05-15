@@ -178,7 +178,7 @@ function panel.draw(widget)
     lcd.drawFilledRectangle(120, 128, 66, 21, CUSTOM_COLOR+SOLID)
     lcd.setColor(CUSTOM_COLOR, utils.colors.white)
     lcd.drawText(122,129,"W",CUSTOM_COLOR+SMLSIZE+LEFT)
-    lcd.drawNumber(186,124,telemetry.trueWindSpeed*conf.horSpeedMultiplier,PREC1+CUSTOM_COLOR+MIDSIZE+RIGHT)
+    lcd.drawNumber(186,124,telemetry.trueWindSpeed*0.1*conf.horSpeedMultiplier,PREC1+CUSTOM_COLOR+MIDSIZE+RIGHT)
   end
 
   lcd.setColor(CUSTOM_COLOR,utils.colors.white)
