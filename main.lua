@@ -106,6 +106,7 @@ local telemetry = {
   batt1volt = 0,
   batt1current = 0,
   batt1mah = 0,
+  batt1pct = nil,
   -- BATT 2
   batt2volt = 0,
   batt2current = 0,
@@ -1233,6 +1234,137 @@ local function processTelemetry(appId,value,now)
 end
 
 
+local sensorNames = {
+  "Ptch", "Roll", "Yaw", "RxBt", "Curr", "Capa", "Bat%",
+  "1RSS", "2RSS", "RQly", "RSNR", "ANT", "RFMD", "TPWR",
+  "TRSS", "TQly", "TSNR", "GPS", "GSpd", "Hdg", "Alt",
+  "Sats", "FM", "ARM", "Armed", "ARMED"
+}
+
+local px4FlightModePatterns = {
+  {"MANUAL", 0},
+  {"ALTCTL", 1},
+  {"ALTITUDE", 1},
+  {"POSCTL", 2},
+  {"POSITION", 2},
+  {"ACRO", 3},
+  {"OFFBOARD", 4},
+  {"STABILIZED", 5},
+  {"STABILIZE", 5},
+  {"RATTITUDE", 6},
+  {"SIMPLE", 7},
+  {"READY", 12},
+  {"TAKEOFF", 13},
+  {"LOITER", 14},
+  {"HOLD", 14},
+  {"MISSION", 15},
+  {"RTL", 16},
+  {"RETURN", 16},
+  {"LAND", 17},
+  {"RTGS", 18},
+  {"FOLLOW", 19},
+  {"PRECLAND", 20},
+  {"PRECISIONLAND", 20},
+  {"AUTO", 15}
+}
+
+local function getSensorValue(name)
+  local value = getValue(name)
+  if value == 0 then
+    return 0
+  end
+  return value
+end
+
+local function getSensorNumber(name)
+  local value = getSensorValue(name)
+  if type(value) == "number" then
+    return value
+  elseif type(value) == "string" then
+    return tonumber(value)
+  elseif type(value) == "table" and type(value.value) == "number" then
+    return value.value
+  end
+  return nil
+end
+
+local function clamp(value, minValue, maxValue)
+  return math.max(minValue, math.min(maxValue, value))
+end
+
+local function telemetrySensorsAvailable()
+  for i = 1, #sensorNames do
+    if getValue(sensorNames[i]) ~= nil then
+      return true
+    end
+  end
+  return false
+end
+
+local function parsePX4FlightMode(value)
+  if value == nil then
+    return nil
+  elseif type(value) == "number" then
+    return math.floor(value + 0.5)
+  elseif type(value) == "table" then
+    return parsePX4FlightMode(value.value or value.text or value.name)
+  elseif type(value) == "string" then
+    local numericValue = tonumber(value)
+    if numericValue ~= nil then
+      return math.floor(numericValue + 0.5)
+    end
+
+    local mode = string.upper(value)
+    mode = string.gsub(mode, "[%s_%-]", "")
+    for i = 1, #px4FlightModePatterns do
+      if string.find(mode, px4FlightModePatterns[i][1], 1, true) then
+        return px4FlightModePatterns[i][2]
+      end
+    end
+  end
+  return nil
+end
+
+local function parseArmValue(value)
+  if value == nil then
+    return nil
+  elseif type(value) == "number" then
+    return value > 0 and 1 or 0
+  elseif type(value) == "boolean" then
+    return value and 1 or 0
+  elseif type(value) == "table" then
+    return parseArmValue(value.value or value.text or value.name)
+  elseif type(value) == "string" then
+    local statusText = string.upper(value)
+    if string.find(statusText, "DISARM", 1, true) then
+      return 0
+    elseif string.find(statusText, "ARM", 1, true) then
+      return 1
+    end
+  end
+  return nil
+end
+
+local function getArmStatusFromSensors(currentAmps)
+  local armSensors = {"ARM", "Armed", "ARMED"}
+  for i = 1, #armSensors do
+    local armed = parseArmValue(getValue(armSensors[i]))
+    if armed ~= nil then
+      return armed
+    end
+  end
+
+  -- Some CRSF sensor lists expose current but not a dedicated ARM flag.
+  if currentAmps ~= nil then
+    if currentAmps >= 1.0 then
+      return 1
+    elseif currentAmps <= 0.3 then
+      return 0
+    end
+  end
+  return nil
+end
+
 function utils.telemetryEnabled()
   -- if getRSSI() == 0 then
   --   status.noTelemetryData = 1
@@ -1241,7 +1373,7 @@ function utils.telemetryEnabled()
 
   -- 原始逻辑只看 RSSI / passthrough；
   -- 现在改成：只要已有传感器能读到，就认为遥测在线。
-  if getValue("Ptch") ~= nil or getValue("Roll") ~= nil or getValue("Yaw") ~= nil or getValue("Alt") ~= nil then
+  if telemetrySensorsAvailable() then
     status.noTelemetryData = 0
     status.hideNoTelemetry = true
     return true
@@ -1478,6 +1610,11 @@ local function calcBattery()
     end
   end
 
+  if telemetry.batt1pct ~= nil then
+    status.battery[16] = telemetry.batt1pct
+    status.battery[16+1] = telemetry.batt1pct
+  end
+
   if status.showDualBattery == true and conf.battConf ==  1 then
     -- dual parallel battery: do I have also dual current monitor?
     if status.battery[7+1] > 0 and status.battery[7+2] == 0  then
@@ -1550,8 +1687,8 @@ local function drawRssiCRSF()
   -- RSSI
   lcd.drawText(323 - 128, 0, "RTP:", 0+CUSTOM_COLOR+SMLSIZE)
   lcd.drawText(323, 0, "RS:", 0+CUSTOM_COLOR+SMLSIZE)
-  lcd.drawText(323 - 128 + 30, 0, string.format("%d/%d/%d",getValue("RQly"),getValue("TQly"),getValue("TPWR")), 0+CUSTOM_COLOR+SMLSIZE)
-  lcd.drawText(323 + 22, 0, string.format("%d/%d", telemetry.rssiCRSF, getValue("RFMD")), 0+CUSTOM_COLOR+SMLSIZE)
+  lcd.drawText(323 - 128 + 30, 0, string.format("%d/%d/%d",getSensorNumber("RQly") or 0,getSensorNumber("TQly") or 0,getSensorNumber("TPWR") or 0), 0+CUSTOM_COLOR+SMLSIZE)
+  lcd.drawText(323 + 22, 0, string.format("%d/%d", telemetry.rssiCRSF, getSensorNumber("RFMD") or 0), 0+CUSTOM_COLOR+SMLSIZE)
 end
 
 local function resetTelemetry()
@@ -1575,6 +1712,7 @@ local function resetTelemetry()
   telemetry.batt1volt = 0
   telemetry.batt1current = 0
   telemetry.batt1mah = 0
+  telemetry.batt1pct = nil
   -- BATT 2
   telemetry.batt2volt = 0
   telemetry.batt2current = 0
@@ -2121,7 +2259,8 @@ local function checkEvents()
     -- check if we should enable waypoint plotting for this flight mode
     -- supported modes are AUTO, GUIDED, LOITER, RTL, QRTL, QLOITER, QLAND, FOLLOW, ZIGZAG
     -- see /MAVProxy/modules/mavproxy_map/__init__.py
-    if utils.wpEnabledModeList[string.upper(status.currentFrameType.flightModes[telemetry.flightMode])] == 1 then
+    local flightModeName = status.currentFrameType.flightModes[telemetry.flightMode]
+    if flightModeName ~= nil and utils.wpEnabledModeList[string.upper(flightModeName)] == 1 then
       status.wpEnabledMode = 1
     else
       status.wpEnabledMode = 0
@@ -2272,11 +2411,20 @@ local function task2HzA(widget, now)
   if conf.enableCRSF then
     -- apply same algo used by ardupilot to estimate a 0-100 rssi value
     -- rssi = roundf((1.0f - (rssi_dbm - 50.0f) / 70.0f) * 255.0f);
-    local rssi_dbm = math.abs(getValue("1RSS"))
-    if getValue("ANT") ~= 0 then
-      rssi_dbm = math.abs(getValue("2RSS"))
+    local rssi1 = getSensorNumber("1RSS")
+    local rssi2 = getSensorNumber("2RSS")
+    local activeAntenna = getSensorNumber("ANT")
+    local rqly = getSensorNumber("RQly")
+    local rssiDbm = rssi1
+
+    if activeAntenna ~= nil and activeAntenna ~= 0 and rssi2 ~= nil then
+      rssiDbm = rssi2
     end
-    telemetry.rssiCRSF = math.min(100, math.floor(0.5 + ((1-(rssi_dbm - 50)/70)*100)))
+    if rssiDbm ~= nil then
+      telemetry.rssiCRSF = math.min(100, math.floor(0.5 + ((1-(math.abs(rssiDbm) - 50)/70)*100)))
+    elseif rqly ~= nil then
+      telemetry.rssiCRSF = clamp(math.floor(rqly + 0.5), 0, 100)
+    end
 
     -- if getValue("RFMD") == 1 then
     --   -- GPS
@@ -2296,26 +2444,65 @@ local function task2HzA(widget, now)
     -- end
     
     -- 从 EdgeTX 已有遥测传感器读取数据，不依赖 crossfireTelemetryPop()
-    local rollSensor = getValue("Roll") or 0
-    local pitchSensor = getValue("Ptch") or 0
-    local yawSensor = getValue("Yaw") or 0
-    local altSensor = getValue("Alt") or 0
-    local gspdSensor = getValue("GSpd") or 0
-    local satsSensor = getValue("Sats") or 0
-    local rxbtSensor = getValue("RxBt") or 0
-    local currSensor = getValue("Curr") or 0
-    local capaSensor = getValue("Capa") or 0
-    local hasSensorTelemetry = false
+    local rollSensor = getSensorNumber("Roll")
+    local pitchSensor = getSensorNumber("Ptch")
+    local yawSensor = getSensorNumber("Yaw")
+    local hdgSensor = getSensorNumber("Hdg")
+    local altSensor = getSensorNumber("Alt")
+    local gspdSensor = getSensorNumber("GSpd")
+    local satsSensor = getSensorNumber("Sats")
+    local rxbtSensor = getSensorNumber("RxBt")
+    local currSensor = getSensorNumber("Curr")
+    local capaSensor = getSensorNumber("Capa")
+    local batPctSensor = getSensorNumber("Bat%")
+    local flightMode = parsePX4FlightMode(getValue("FM"))
 
-    telemetry.roll = math.deg(rollSensor)
-    telemetry.pitch = math.deg(pitchSensor)
-    telemetry.yaw = math.deg(yawSensor)
-    telemetry.homeAlt = altSensor
-    telemetry.hSpeed = gspdSensor * 2.777
-    telemetry.numSats = satsSensor
-    telemetry.batt1volt = rxbtSensor * 10
-    telemetry.batt1current = currSensor * 10
-    telemetry.batt1mah = capaSensor
+    if rollSensor ~= nil then
+      telemetry.roll = math.deg(rollSensor)
+    end
+    if pitchSensor ~= nil then
+      telemetry.pitch = math.deg(pitchSensor)
+    end
+    if yawSensor ~= nil then
+      telemetry.yaw = math.deg(yawSensor)
+    elseif hdgSensor ~= nil then
+      telemetry.yaw = hdgSensor
+    end
+    if altSensor ~= nil then
+      telemetry.homeAlt = altSensor
+      telemetry.baroAlt = altSensor
+    end
+    if gspdSensor ~= nil then
+      telemetry.hSpeed = gspdSensor * 2.777
+    end
+    if satsSensor ~= nil then
+      telemetry.numSats = math.floor(satsSensor + 0.5)
+    end
+    if rxbtSensor ~= nil then
+      telemetry.batt1volt = rxbtSensor * 10
+    end
+    if currSensor ~= nil then
+      telemetry.batt1current = currSensor * 10
+    end
+    if capaSensor ~= nil then
+      telemetry.batt1mah = capaSensor
+    end
+    if batPctSensor ~= nil and batPctSensor > 0 then
+      telemetry.batt1pct = clamp(batPctSensor, 0, 100)
+    elseif batPctSensor ~= nil then
+      telemetry.batt1pct = nil
+    end
+    if flightMode ~= nil then
+      telemetry.flightMode = flightMode
+    end
+    if telemetry.frameType == -1 and telemetrySensorsAvailable() then
+      telemetry.frameType = 2
+    end
+
+    local armed = getArmStatusFromSensors(currSensor)
+    if armed ~= nil then
+      telemetry.statusArmed = armed
+    end
   end
   checkEvents()
   checkLandingStatus()
@@ -2349,6 +2536,13 @@ local function task2HzB(widget, now)
   if type(gpsData) == "table" and gpsData.lat ~= nil and gpsData.lon ~= nil then
     telemetry.lat = gpsData.lat
     telemetry.lon = gpsData.lon
+    if telemetry.numSats >= 6 then
+      telemetry.gpsStatus = 3
+    elseif telemetry.numSats > 0 then
+      telemetry.gpsStatus = 2
+    end
+  elseif telemetry.numSats <= 0 then
+    telemetry.gpsStatus = 0
   end
 end
 
