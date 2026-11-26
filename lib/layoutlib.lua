@@ -33,6 +33,26 @@ local libs
 -- model and opentx version
 local ver, radio, maj, minor, rev = getVersion()
 
+-- numeric sensor value, 0 when the sensor is not present yet
+local function sensorNumber(name)
+  return tonumber(getValue(name)) or 0
+end
+
+-- stock PX4 sends full flight mode names, shorten them when the flight
+-- mode frame carries no readiness/GPS state (unpatched firmware)
+local px4Abbrev = {
+  Manual = "MAN",
+  Altitude = "ALT",
+  Position = "POS",
+  Return = "RTL",
+  Mission = "MIS",
+  Auto = "AUT",
+  Acro = "ACR",
+  Stabilized = "STB",
+  Offboard = "OFB",
+  Terminate = "TRM"
+}
+
 function layoutLib.init(param_status, param_telemetry, param_conf, param_utils, param_libs)
   status = param_status
   telemetry = param_telemetry
@@ -105,59 +125,36 @@ function layoutLib.drawStatusBar(maxRows)
   -- flight time
   lcd.setColor(CUSTOM_COLOR,utils.colors.white)
   lcd.drawTimer(LCD_W, 224-yDelta, model.getTimer(2).value, DBLSIZE+CUSTOM_COLOR+RIGHT)
-  -- flight mode
-  lcd.setColor(CUSTOM_COLOR,utils.colors.white)
-  if status.strFlightMode ~= nil then
-    lcd.drawText(1,230-yDelta,status.strFlightMode,MIDSIZE+CUSTOM_COLOR)
+  -- RTP (rx/tx quality and tx power); the top bar keeps its own compact copy,
+  -- this one takes the place of the duplicated flight mode text
+  if conf.enableCRSF then
+    lcd.setColor(CUSTOM_COLOR,utils.colors.white)
+    lcd.drawText(1, 230-yDelta, string.format("RTP: %d/%d/%d", sensorNumber("RQly"), sensorNumber("TQly"), sensorNumber("TPWR")), MIDSIZE+CUSTOM_COLOR)
   end
   -- gps status, draw coordinatyes if good at least once
   if telemetry.lon ~= nil and telemetry.lat ~= nil then
     lcd.drawText(375, 227-yDelta, telemetry.strLat, SMLSIZE+CUSTOM_COLOR+RIGHT)
     lcd.drawText(375, 241-yDelta, telemetry.strLon, SMLSIZE+CUSTOM_COLOR+RIGHT)
   end
-  -- gps status
-  local hdop = telemetry.gpsHdopC
-  local strStatus = utils.gpsStatuses[telemetry.gpsStatus]
-  local flags = BLINK
-  local mult = 1
-
-  if telemetry.gpsStatus  > 2 then
-    if telemetry.homeAngle ~= -1 then
-      flags = PREC1
-    end
-    if hdop > 999 then
-      hdop = 999
-      flags = 0
-      mult=0.1
-    elseif hdop > 99 then
-      flags = 0
-      mult=0.1
-    end
-    lcd.drawNumber(244,226-yDelta, hdop*mult,DBLSIZE+flags+CUSTOM_COLOR)
-    -- SATS
-    lcd.setColor(CUSTOM_COLOR,utils.colors.white)
-    lcd.drawText(206,230-yDelta, utils.gpsStatuses[telemetry.gpsStatus][1], SMLSIZE+CUSTOM_COLOR)
-    lcd.drawText(206,240-yDelta, utils.gpsStatuses[telemetry.gpsStatus][2], SMLSIZE+CUSTOM_COLOR)
-
-    lcd.setColor(CUSTOM_COLOR,utils.colors.white)
-    if telemetry.numSats == 15 then
-      lcd.drawNumber(198,226-yDelta, telemetry.numSats, DBLSIZE+CUSTOM_COLOR+RIGHT)
-      lcd.drawText(198,234-yDelta, "+", SMLSIZE+CUSTOM_COLOR)
-    else
-      lcd.drawNumber(198,226-yDelta,telemetry.numSats, DBLSIZE+CUSTOM_COLOR+RIGHT)
-    end
-  elseif telemetry.gpsStatus == 0 then
-    utils.drawBlinkBitmap("nogpsicon",150,227-yDelta)
-  else
-    utils.drawBlinkBitmap("nolockicon",150,227-yDelta)
-  end
-
   local px4Mode = status.sensorFlightMode
   if px4Mode == nil then
     px4Mode = utils.telemetryEnabled() and "N/A" or "no telemetry"
   end
+  -- satellite count, 00 while there is no fix, A0 above 99
+  local numSats = math.floor((telemetry.numSats or 0) + 0.5)
+  local sats = numSats >= 100 and "A0" or string.format("%02d", numSats)
+  -- patched firmware sends "<mode> <readiness> <gps fix>", append the count
+  local mode, readiness, fixType = string.match(px4Mode, "^(%S+)%s+(%S+)%s+(%S+)$")
+  local strMode
+  if mode ~= nil then
+    strMode = string.format("%s %s %s%s", mode, readiness, fixType, sats)
+  elseif utils.telemetryEnabled() then
+    strMode = string.format("%s %s", px4Abbrev[px4Mode] or px4Mode, sats)
+  else
+    strMode = px4Mode
+  end
   lcd.setColor(CUSTOM_COLOR, utils.colors.white)
-  lcd.drawText(1, 252-yDelta, string.format("PX4 flight mode: %s", px4Mode), MIDSIZE+CUSTOM_COLOR)
+  lcd.drawText(1, LCD_H-20, string.format("MODE: %s", strMode), MIDSIZE+CUSTOM_COLOR)
 end
 
 return layoutLib
