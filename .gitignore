@@ -1,0 +1,2 @@
+# Compiled Lua bytecode (generated at runtime, not source)
+*.luac
