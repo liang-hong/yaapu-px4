@@ -1,6 +1,6 @@
 # 底部状态栏改版计划
 
-结论：状态栏参数已定（删 GPS 块与 NO GPS 图标、RTP 放大到 MIDSIZE 左置、标签 `MODE:`、行距 42px）；`ALT RDY NG00` 只能"保留飞控补丁 + Lua 补卫星数"——官方 PX4 v1.15.4 的 CRSF 帧里没有 readiness 和 fix 类型，回退补丁后 Lua 最多显示 `ALT 06`。
+结论：状态栏参数已定（删 GPS 块与 NO GPS 图标、RTP 放大到 MIDSIZE 左置、标签 `MODE:`、两行间距 34px）；`ALT RDY NG00` 只能"保留飞控补丁 + Lua 补卫星数"——官方 PX4 v1.15.4 的 CRSF 帧里没有 readiness 和 fix 类型，回退补丁后 Lua 最多显示 `ALT 06`。
 
 ## 一、飞控侧现状（Gitea `ub20tg/PX4_Autopilot1.15.4`，分支 `v1.15.4_micoair`）
 
@@ -34,7 +34,7 @@
 | 2 | 首行左侧新增 RTP | 原 1 的位置 | `conf.enableCRSF` 为真时 MIDSIZE 绘制；顶栏原有 RTP 不动，全屏共两处 RTP |
 | 3 | 删 GPS 块 | `118-153` | HDOP、卫星数、状态字、`nogpsicon`/`nolockicon` 全删；经纬度 `114-117` 保留 |
 | 4 | 模式行标签 | `160` | `MODE: %s` |
-| 5 | 行距 | `160` | y 由 `252-yDelta` 改 `LCD_H-20`（=252），msgRows=4 时 6px→42px |
+| 5 | 行距 | `160` | y 由 `252-yDelta` 改 `math.min(230-yDelta+34, LCD_H-20)`：msgRows=4 时两行 top-to-top 34px（上版 58px 太散、原版 22px 太挤），短底栏自动回落到 `LCD_H-20` 防溢出 |
 | 6 | 模式行末尾加 2 位卫星数 | `155-160` | 格式 `<模式> <状态> <fix><卫星数>`：无星 `00`、100 以上统一 `A0`；官方固件单段文本走缩写表 |
 
 ```lua
@@ -58,7 +58,7 @@ if a then
 else
   strMode = string.format("%s %s", px4Abbrev[px4Mode] or px4Mode, sats)
 end
-lcd.drawText(1, LCD_H-20, string.format("MODE: %s", strMode), MIDSIZE+CUSTOM_COLOR)
+lcd.drawText(1, modeRowY, string.format("MODE: %s", strMode), MIDSIZE+CUSTOM_COLOR)
 ```
 
 `px4Abbrev` = `{Manual="MAN", Altitude="ALT", Position="POS", Return="RTL", Mission="MIS", Auto="AUT", Acro="ACR", Stabilized="STB", Offboard="OFB", Terminate="TRM"}`；`no telemetry`/`N/A` 不在表内，原样显示。
@@ -75,7 +75,7 @@ lcd.drawText(1, LCD_H-20, string.format("MODE: %s", strMode), MIDSIZE+CUSTOM_COL
 | 字段顺序 | 模式、状态、fix、卫星数，如 `ALT RDY NG00`；fix 与卫星数之间无空格 |
 | GPS 块 | HDOP/卫星数/状态字/图标全删，经纬度保留 |
 | 标签 | `MODE:` |
-| 行距 | 42px（`LCD_H-20`） |
+| 行距 | 两行 top-to-top 34px（`math.min(230-yDelta+34, LCD_H-20)`） |
 | RTP 字号 | MIDSIZE，与模式行同高 |
 | RTP 位置 | 两处：顶栏原有 SMLSIZE 版本保持不动；状态栏首行左侧新增 MIDSIZE 版本（位置即被删的重复模式文本处） |
 

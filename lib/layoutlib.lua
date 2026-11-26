@@ -125,6 +125,8 @@ function layoutLib.drawStatusBar(maxRows)
   -- flight time
   lcd.setColor(CUSTOM_COLOR,utils.colors.white)
   lcd.drawTimer(LCD_W, 224-yDelta, model.getTimer(2).value, DBLSIZE+CUSTOM_COLOR+RIGHT)
+  -- second row follows the first one, kept above the bar bottom on short bars
+  local modeRowY = math.min(230-yDelta+34, LCD_H-20)
   -- RTP (rx/tx quality and tx power); the top bar keeps its own compact copy,
   -- this one takes the place of the duplicated flight mode text
   if conf.enableCRSF then
@@ -154,7 +156,7 @@ function layoutLib.drawStatusBar(maxRows)
     strMode = px4Mode
   end
   lcd.setColor(CUSTOM_COLOR, utils.colors.white)
-  lcd.drawText(1, LCD_H-20, string.format("MODE: %s", strMode), MIDSIZE+CUSTOM_COLOR)
+  lcd.drawText(1, modeRowY, string.format("MODE: %s", strMode), MIDSIZE+CUSTOM_COLOR)
 end
 
 return layoutLib
